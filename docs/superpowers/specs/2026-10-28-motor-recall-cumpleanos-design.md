@@ -235,10 +235,12 @@ Por eso las decisiones viven en dos módulos sin React, espejo de
 ### `frontend/src/recall/cumples.js`
 
 ```js
+DIAS_COLA                                 // 3 — la ventana es hoy + 3 días atrás
 fechaDelCumple(fecha_nacimiento, hoyISO)  // el ISO del cumpleaños celebrado, o null
 periodoDe(fechaCumpleISO)                 // '2026' — el año DEL CUMPLEAÑOS
 diasDesdeCumple(fecha_nacimiento, hoyISO) // 0 = hoy, 1..3 = la cola, null = fuera
 edadQueCumple(fecha_nacimiento, hoyISO)
+sufijosVentana(hoyISO)                    // ['10-28','10-27',…] para el like de PostgREST
 traducirErrorAviso(mensaje)               // 23505 → castellano; null si no lo conoce
 ```
 
@@ -269,8 +271,10 @@ salir crudo y no disfrazado de otro.
 
 ```js
 VARIABLES                  // ['mascota','dueno','edad','promo','clinica']
-msgCumple({ ... })
+EJEMPLO                    // { mascota:'Noah', dueno:'Ángela', edad:3, dias:0 }
+msgCumple({ mascota, dueno, edad, dias, promo, clinica, plantilla })
 validarPlantilla(texto)    // { ok, desconocidas: [...] }
+previewCumple(promo, plantilla, clinica)  // el mensaje con EJEMPLO, para Ajustes
 ```
 
 `VARIABLES` es **una sola lista** que alimenta al validador y al texto de
@@ -299,6 +303,20 @@ Textos por defecto:
 El beneficio vacío **quita la frase completa**; no deja "le tenemos ."
 colgando. Y `1 año` va en singular, que es el bug que ya se arregló una vez
 en `subtituloPaciente`.
+
+**El `dias` cambia el tiempo verbal, y por eso es un parámetro.** La cola de
+tres días de la sección 7 significa que el mensaje se puede estar mandando
+dos días después. "¡Hoy Noah cumple 3 años!" mandado un 15 de marzo por un
+cumpleaños del 13 es un mensaje que el dueño sabe que está mal, y lo que
+comunica es que la clínica no mira lo que manda:
+
+- `dias === 0` → `¡hoy Noah cumple 3 años!`
+- `dias > 0` → `¡Noah cumplió 3 años!` — sin referencia al día. No se
+  escribe "cumplió hace 2 días": el dueño no necesita que le recuerden que
+  el saludo llegó tarde.
+
+La plantilla propia no tiene este problema porque la escribe la clínica; la
+variable `{edad}` interpola el número y el tiempo verbal lo pone ella.
 
 ---
 
@@ -340,8 +358,16 @@ alimenta el badge del menú y la tarjeta del Dashboard.
 ### `Recordatorios.jsx` — dos solapas
 
 `Vacunas | Cumpleaños`. La solapa de vacunas queda igual. La de cumpleaños
-reusa la fila que ya existe: mascota, dueño, botón de WhatsApp, y el
-"avisado hace N días" que ya sabe pintar.
+tiene **fila propia** con el mismo vocabulario visual —avatar de especie,
+mascota, dueño, botón de WhatsApp, el "ya saludado"—, pero no reusa
+`RecordatorioRow`: esa fila calcula días a partir de `proxima_dosis` y
+arrastra la casilla del envío en tanda, y un cumpleaños no tiene ninguna de
+las dos cosas. Compartirla pediría cuatro condicionales adentro.
+
+El conmutador de solapas vive en un archivo aparte
+(`components/SolapasRecordatorios.jsx`) porque lo necesitan los dos lados;
+dentro de `Recordatorios.jsx` haría un import circular con la solapa de
+cumpleaños.
 
 **El estado vacío es la pantalla principal, no el caso raro.** Con la
 ventana en el día exacto, la mayoría de los días no cumple nadie. Si eso se
@@ -398,8 +424,12 @@ desconocida → se marca y no deja guardar.
 
 - **Teléfono inservible** → botón apagado. `linkWhatsApp` ya devuelve
   `null` cuando no puede armar un número; nunca se abre una pestaña rota.
-- **23505** (segundo saludo el mismo año) → mensaje traducido y la fila se
-  repinta como ya saludada.
+- **23505** (segundo saludo el mismo año) → `traducirErrorAviso` lo pasa a
+  castellano, pero **no se le interrumpe a la veterinaria**: la fila ya
+  viene marcada como saludada y el chat se abrió porque ella lo pidió. El
+  mensaje traducido queda en la consola, igual que el fallo del registro de
+  un aviso de vacuna. Un cartel de error acá contaría una regla nuestra en
+  el momento menos útil.
 - **Plan sin el módulo** → lo frena la RLS, y la UI ya tiene
   `ModuloNoIncluido.jsx`.
 - **Mascota sin `fecha_nacimiento`** → no aparece nunca. Es correcto, y el
@@ -452,7 +482,8 @@ puede probar:
   dos veces a la misma mascota.
 - `edadQueCumple`: edad 0 excluida, singular de "1 año", plural.
 - `msgCumple`: con beneficio, **sin beneficio** (que no quede la frase
-  colgando), plantilla propia que gana sobre la de por defecto.
+  colgando), plantilla propia que gana sobre la de por defecto, y
+  **`dias > 0` en pasado** ("cumplió", no "hoy cumple").
 - `validarPlantilla`: variable inventada se reporta; plantilla válida pasa.
 - `traducirErrorAviso`: traduce el 23505 y **devuelve `null` ante un error
   que no conoce**.
