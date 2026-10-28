@@ -46,13 +46,30 @@ export const EJEMPLO = Object.freeze({ mascota: 'Noah', dueno: 'Ángela', edad: 
 // el cliente de la clínica, no la veterinaria.
 const textoAnios = (n) => `${n} año${n === 1 ? '' : 's'}`;
 
-// Reemplaza {llave} por su valor. Lo que no reconoce lo deja CRUDO y no lo
-// borra: una variable inventada tiene que verse. `validarPlantilla` impide
-// que se guarde desde Ajustes, así que esto es la segunda red, y si algo
-// llegó igual (una fila escrita por el SQL Editor) es mejor que se note.
+// Regex de variables: acepta espacios opcionales adentro de las llaves
+// (`{ mascota }` y `{mascota}` son lo mismo). Vive una sola vez acá para
+// que `interpolar` y `validarPlantilla` nunca puedan divergir.
+const VAR_RE = /\{\s*(\w+)\s*\}/g;
+
+// Reemplaza {llave} (o { llave }) por su valor. Lo que no reconoce lo deja
+// CRUDO y no lo borra: una variable inventada tiene que verse.
+// `validarPlantilla` impide que se guarde desde Ajustes, así que esto es la
+// segunda red, y si algo llegó igual (una fila escrita por el SQL Editor)
+// es mejor que se note.
 function interpolar(texto, vals) {
-  return String(texto).replace(/\{(\w+)\}/g, (crudo, llave) =>
+  return String(texto).replace(VAR_RE, (crudo, llave) =>
     Object.prototype.hasOwnProperty.call(vals, llave) ? vals[llave] : crudo);
+}
+
+// Colapsa corridas de espacios/tabs horizontales en uno solo y elimina los
+// que queden al final de cada línea. Solo `[ \t]`, NUNCA `\s`: los saltos
+// de línea intencionales de un mensaje de WhatsApp de varias líneas tienen
+// que sobrevivir. Hace trim() del resultado completo.
+function limpiarEspacios(texto) {
+  return texto
+    .replace(/[ \t]{2,}/g, ' ')      // colapsa corridas horizontales
+    .replace(/[ \t]+$/gm, '')        // borra trailing horizontal por línea
+    .trim();
 }
 
 /**
@@ -137,7 +154,10 @@ export function msgCumple({
   const propia = String(plantilla || '').trim();
   const texto = propia || plantillaDefecto({ dueno: vals.dueno, promo: vals.promo, dias });
 
-  return interpolar(texto, vals);
+  // limpiarEspacios colapsa los huecos que deja una {promo} vacía y elimina
+  // el trailing por línea. Solo actúa sobre espacios horizontales: los saltos
+  // de línea de una plantilla de varias líneas sobreviven intactos.
+  return limpiarEspacios(interpolar(texto, vals));
 }
 
 /**
@@ -153,7 +173,7 @@ export function msgCumple({
  *          va a buscar en el texto.
  */
 export function validarPlantilla(texto) {
-  const halladas = [...String(texto || '').matchAll(/\{(\w+)\}/g)].map((m) => m[1]);
+  const halladas = [...String(texto || '').matchAll(VAR_RE)].map((m) => m[1]);
   const desconocidas = [...new Set(halladas.filter((v) => !VARIABLES.includes(v)))];
   return { ok: desconocidas.length === 0, desconocidas };
 }

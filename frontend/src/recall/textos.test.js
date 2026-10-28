@@ -198,3 +198,99 @@ describe('VARIABLES', () => {
     }
   });
 });
+
+// ─── Hallazgo 1: promo vacía en plantilla propia deja doble espacio ───────────
+describe('msgCumple · limpieza de espacios en plantilla propia', () => {
+  // El caso exacto del reporte: {promo} vacía deja "te ofrecemos  hoy" con
+  // doble espacio. La salida tiene que colapsar la corrida a un solo espacio.
+  it('promo vacía en plantilla propia no deja doble espacio', () => {
+    const r = msgCumple({
+      ...BASE,
+      promo: '',
+      plantilla: 'Hola {mascota} te ofrecemos {promo} hoy',
+    });
+    expect(r).toBe('Hola Noah te ofrecemos hoy');
+  });
+
+  // La limpieza solo actúa sobre espacios horizontales. Los saltos de línea
+  // intencionales de un mensaje de WhatsApp de varias líneas tienen que sobrevivir.
+  it('los saltos de línea intencionales no se colapsan', () => {
+    const r = msgCumple({
+      ...BASE,
+      promo: '',
+      plantilla: 'Hola {mascota}\n{promo}Saludos de {clinica}',
+      clinica: 'Patitas',
+    });
+    // La línea del medio queda vacía pero el salto de línea sigue ahí.
+    expect(r).toContain('\n');
+    expect(r).toBe('Hola Noah\nSaludos de Patitas');
+  });
+
+  // La corrida de espacios puede ocurrir en cualquier posición. Al final de
+  // una línea también tiene que limpiarse.
+  it('espacios al final de línea se eliminan', () => {
+    const r = msgCumple({
+      ...BASE,
+      promo: '',
+      plantilla: 'Cumple {mascota} {promo}\nFeliz día',
+    });
+    expect(r).toBe('Cumple Noah\nFeliz día');
+  });
+
+  // Verificación explícita: los dos textos por defecto son copy aprobado y no
+  // pueden cambiar ni un carácter. La limpieza tiene que ser un no-op sobre ellos.
+  it('el texto por defecto con promo sale idéntico al carácter', () => {
+    expect(msgCumple({ ...BASE, promo: '20% en la tienda toda la semana' })).toBe(
+      'Hola Ángela, ¡hoy Noah cumple 3 años! 🎉 Para celebrarlo le tenemos ' +
+      '20% en la tienda toda la semana. Los esperamos. 🐾'
+    );
+  });
+
+  it('el texto por defecto sin promo sale idéntico al carácter', () => {
+    expect(msgCumple({ ...BASE, promo: '' })).toBe(
+      'Hola Ángela, ¡hoy Noah cumple 3 años! 🎉 De parte de todo el equipo, ' +
+      'un abrazo para los dos. 🐾'
+    );
+  });
+});
+
+// ─── Hallazgo 2: { mascota } con espacios adentro no se interpola ─────────────
+describe('validarPlantilla · espacios adentro de las llaves', () => {
+  // Con el regex \{\w+\} actual, "{ mascota }" no matchea. El validador dice
+  // ok: true (ninguna variable desconocida hallada) y el interpolador lo deja
+  // crudo — el dueño recibe el placeholder en el mensaje de WhatsApp.
+  it('acepta { mascota } con espacios adentro', () => {
+    expect(validarPlantilla('Hola { dueno }, { mascota } cumple { edad }')).toEqual({
+      ok: true,
+      desconocidas: [],
+    });
+  });
+
+  it('reporta { inventada } con espacios como desconocida', () => {
+    expect(validarPlantilla('Hola { nombre }')).toEqual({
+      ok: false,
+      desconocidas: ['nombre'],
+    });
+  });
+});
+
+describe('msgCumple · espacios adentro de las llaves', () => {
+  it('interpola { mascota } con espacios como si fuera {mascota}', () => {
+    const r = msgCumple({
+      ...BASE,
+      promo: 'P',
+      clinica: 'C',
+      plantilla: 'Hola { mascota }, { dueno }. { promo } — { clinica }',
+    });
+    expect(r).toBe('Hola Noah, Ángela. P — C');
+  });
+
+  // El caso que delata el defecto: la veterinaria escribe { mascota } con
+  // espacios, validarPlantilla dice ok, guarda, y el mensaje sale con el
+  // placeholder crudo. Después del arreglo tiene que interpolarse.
+  it('{ mascota } en plantilla no llega crudo al WhatsApp', () => {
+    const r = msgCumple({ ...BASE, plantilla: 'Feliz cumple { mascota }' });
+    expect(r).not.toContain('{ mascota }');
+    expect(r).toContain('Noah');
+  });
+});
