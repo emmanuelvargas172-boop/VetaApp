@@ -1,0 +1,200 @@
+import { describe, it, expect } from 'vitest';
+import { VARIABLES, EJEMPLO, msgCumple, validarPlantilla, previewCumple } from './textos.js';
+
+const BASE = { mascota: 'Noah', dueno: 'Ángela', edad: 3, dias: 0 };
+
+describe('msgCumple · plantilla por defecto', () => {
+  // Los dos textos del spec, al carácter. Se comparan completos y no por
+  // pedazos: es lo único que lee el cliente de la clínica.
+  it('con beneficio dice el beneficio', () => {
+    expect(msgCumple({ ...BASE, promo: '20% en la tienda toda la semana' })).toBe(
+      'Hola Ángela, ¡hoy Noah cumple 3 años! 🎉 Para celebrarlo le tenemos ' +
+      '20% en la tienda toda la semana. Los esperamos. 🐾'
+    );
+  });
+
+  // SIN BENEFICIO SE CAE LA FRASE ENTERA. Lo que esto evita es un
+  // "le tenemos ." colgando, que es el mensaje que delata que lo armó una
+  // máquina con un campo vacío.
+  it('sin beneficio cambia la frase, no la deja colgando', () => {
+    expect(msgCumple({ ...BASE, promo: '' })).toBe(
+      'Hola Ángela, ¡hoy Noah cumple 3 años! 🎉 De parte de todo el equipo, ' +
+      'un abrazo para los dos. 🐾'
+    );
+  });
+
+  it('un beneficio de solo espacios cuenta como vacío', () => {
+    expect(msgCumple({ ...BASE, promo: '   ' })).toContain('un abrazo para los dos');
+  });
+
+  it('sin el campo promo se comporta como sin beneficio', () => {
+    expect(msgCumple(BASE)).toContain('un abrazo para los dos');
+  });
+});
+
+describe('msgCumple · el tiempo verbal', () => {
+  // LA COLA DE 3 DÍAS. "¡Hoy Noah cumple 3 años!" mandado dos días después
+  // es un mensaje que el dueño sabe que está mal.
+  it('dias 0 dice "hoy cumple"', () => {
+    expect(msgCumple({ ...BASE, dias: 0 })).toContain('¡hoy Noah cumple 3 años!');
+  });
+
+  it('dias 1 dice "cumplió", en pasado', () => {
+    expect(msgCumple({ ...BASE, dias: 1 })).toContain('¡Noah cumplió 3 años!');
+  });
+
+  it('dias 3 también dice "cumplió"', () => {
+    expect(msgCumple({ ...BASE, dias: 3 })).toContain('cumplió');
+  });
+
+  // No se escribe "cumplió hace 2 días": el dueño no necesita que le
+  // recuerden que el saludo llegó tarde.
+  it('nunca dice cuántos días pasaron', () => {
+    expect(msgCumple({ ...BASE, dias: 2 })).not.toContain('días');
+    expect(msgCumple({ ...BASE, dias: 2 })).not.toContain('hace');
+  });
+
+  it('sin dias se asume el día exacto', () => {
+    expect(msgCumple({ mascota: 'Noah', dueno: 'Ángela', edad: 3 })).toContain('hoy Noah cumple');
+  });
+});
+
+describe('msgCumple · singular y plural', () => {
+  it('1 año va en singular', () => {
+    expect(msgCumple({ ...BASE, edad: 1 })).toContain('cumple 1 año!');
+  });
+
+  it('2 años va en plural', () => {
+    expect(msgCumple({ ...BASE, edad: 2 })).toContain('cumple 2 años!');
+  });
+});
+
+describe('msgCumple · plantilla propia', () => {
+  it('la plantilla propia reemplaza el mensaje entero', () => {
+    const r = msgCumple({
+      ...BASE,
+      promo: '20% en la tienda',
+      clinica: 'Veterinaria Patitas',
+      plantilla: '{mascota} cumple {edad} hoy. {promo}. — {clinica}',
+    });
+    expect(r).toBe('Noah cumple 3 años hoy. 20% en la tienda. — Veterinaria Patitas');
+  });
+
+  it('interpola las cinco variables', () => {
+    const r = msgCumple({
+      ...BASE, promo: 'P', clinica: 'C',
+      plantilla: '{mascota}|{dueno}|{edad}|{promo}|{clinica}',
+    });
+    expect(r).toBe('Noah|Ángela|3 años|P|C');
+  });
+
+  // Una plantilla de solo espacios no es una plantilla: cae en la de por
+  // defecto. Es el camino de vuelta sin tener que borrar el campo
+  // carácter por carácter.
+  it('una plantilla en blanco cae en la de por defecto', () => {
+    expect(msgCumple({ ...BASE, plantilla: '   ' })).toContain('Hola Ángela');
+  });
+
+  it('una variable desconocida se deja cruda y no se borra', () => {
+    expect(msgCumple({ ...BASE, plantilla: 'Hola {inventada}' })).toBe('Hola {inventada}');
+  });
+});
+
+describe('msgCumple · campos faltantes', () => {
+  // Sin nombre del dueño el saludo arranca con el festejo, en mayúscula.
+  // "Hola , ¡hoy..." es el error que delata el campo vacío.
+  it('sin dueño no deja "Hola ," colgando', () => {
+    const r = msgCumple({ mascota: 'Noah', dueno: '', edad: 3, dias: 0 });
+    expect(r).not.toContain('Hola ,');
+    expect(r).toBe('¡Hoy Noah cumple 3 años! 🎉 De parte de todo el equipo, un abrazo para los dos. 🐾');
+  });
+
+  // Mayúscula sin tocar el placeholder: si se capitalizara la plantilla
+  // cruda, '{mascota}' se volvería '{Mascota}' y la variable dejaría de
+  // interpolarse.
+  it('sin dueño y en pasado no rompe la variable de la mascota', () => {
+    expect(msgCumple({ mascota: 'Noah', dueno: '', edad: 3, dias: 2 })).toContain('¡Noah cumplió 3 años!');
+  });
+
+  it('sin nombre de mascota no deja un hueco', () => {
+    expect(msgCumple({ mascota: '', dueno: 'Ángela', edad: 3 })).toContain('tu mascota');
+  });
+
+  it('sin edad no escribe "null años"', () => {
+    const r = msgCumple({ mascota: 'Noah', dueno: 'Ángela', edad: null });
+    expect(r).not.toContain('null');
+    expect(r).not.toContain('undefined');
+  });
+
+  it('sin argumentos no revienta', () => {
+    expect(typeof msgCumple()).toBe('string');
+  });
+});
+
+describe('validarPlantilla', () => {
+  it('acepta una plantilla con variables conocidas', () => {
+    expect(validarPlantilla('Hola {dueno}, {mascota} cumple {edad}')).toEqual({ ok: true, desconocidas: [] });
+  });
+
+  it('acepta una plantilla sin ninguna variable', () => {
+    expect(validarPlantilla('Feliz cumpleaños')).toEqual({ ok: true, desconocidas: [] });
+  });
+
+  it('acepta el texto vacío', () => {
+    expect(validarPlantilla('').ok).toBe(true);
+    expect(validarPlantilla(null).ok).toBe(true);
+  });
+
+  // El riesgo que la plantilla libre trae: mandarle a un cliente
+  // "Hola {nombre}". El validador es lo que compra esa libertad.
+  it('reporta una variable inventada', () => {
+    expect(validarPlantilla('Hola {nombre}')).toEqual({ ok: false, desconocidas: ['nombre'] });
+  });
+
+  it('no repite la misma variable inventada dos veces', () => {
+    expect(validarPlantilla('{x} y {x} y {y}').desconocidas).toEqual(['x', 'y']);
+  });
+
+  it('las cinco de VARIABLES pasan todas', () => {
+    expect(validarPlantilla(VARIABLES.map((v) => `{${v}}`).join(' ')).ok).toBe(true);
+  });
+});
+
+describe('previewCumple', () => {
+  it('arma el mensaje con los datos de ejemplo', () => {
+    expect(previewCumple('20% en la tienda toda la semana', '')).toBe(
+      'Hola Ángela, ¡hoy Noah cumple 3 años! 🎉 Para celebrarlo le tenemos ' +
+      '20% en la tienda toda la semana. Los esperamos. 🐾'
+    );
+  });
+
+  it('respeta la plantilla propia', () => {
+    expect(previewCumple('', 'Feliz cumple {mascota}')).toBe('Feliz cumple Noah');
+  });
+
+  it('el ejemplo es el día exacto, que es el caso normal', () => {
+    expect(EJEMPLO.dias).toBe(0);
+    expect(previewCumple('', '')).toContain('hoy Noah cumple');
+  });
+});
+
+describe('VARIABLES', () => {
+  it('son las cinco del spec, en orden', () => {
+    expect(VARIABLES).toEqual(['mascota', 'dueno', 'edad', 'promo', 'clinica']);
+  });
+
+  // Una sola lista alimenta al validador y al texto de ayuda de Ajustes:
+  // así la ayuda no puede mentir sobre lo que el validador acepta.
+  it('está congelada', () => {
+    expect(Object.isFrozen(VARIABLES)).toBe(true);
+  });
+
+  // Toda variable de la lista tiene que servir de verdad en una
+  // plantilla. Una que se liste y no interpole es peor que no listarla.
+  it('cada una interpola algo distinto de sí misma', () => {
+    for (const v of VARIABLES) {
+      const r = msgCumple({ ...BASE, promo: 'P', clinica: 'C', plantilla: `{${v}}` });
+      expect(r).not.toBe(`{${v}}`);
+    }
+  });
+});
