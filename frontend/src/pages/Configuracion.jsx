@@ -6,6 +6,7 @@ import { getAdminPhone, saveAdminPhone } from '../utils/whatsapp';
 import SelectorPlanes from '../components/SelectorPlanes';
 import { PASARELA_ACTIVA } from '../lib/pagos';
 import { CONJUNTOS, exportarTabla } from '../lib/exportar';
+import { VARIABLES, validarPlantilla, previewCumple } from '../recall/textos.js';
 import Importaciones from '../importador/Importaciones.jsx';
 import {
   Card, Button, Badge, Topbar, Page, iconBtnStyle,
@@ -290,10 +291,114 @@ function SeccionDatos() {
   );
 }
 
+/**
+ * Beneficio de cumpleaños y mensaje propio.
+ *
+ * POR QUÉ ACÁ Y NO EN UNA PESTAÑA NUEVA. Son dos campos. Una pestaña
+ * "Fidelización" con dos campos adentro es un lugar más donde buscar, y
+ * la clínica ya tiene siete. Viven debajo de los interruptores de
+ * notificaciones porque es el mismo asunto: qué les sale a los dueños.
+ *
+ * LA VISTA PREVIA NO ES ADORNO. Lo que se escribe acá se le manda a un
+ * cliente por WhatsApp y no hay deshacer. El recuadro de abajo muestra el
+ * mensaje terminado con datos de ejemplo —la misma función que arma el
+ * mensaje real, no una imitación— así que si se lee raro, se ve antes de
+ * mandarlo y no después.
+ *
+ * EL CAMPO DEL MENSAJE PROPIO ES PARA LA MINORÍA. La mayoría de clínicas
+ * llena el beneficio y no vuelve. Por eso el beneficio va primero, grande
+ * y con ejemplo, y la plantilla va después, marcada "opcional": el orden
+ * dice cuál de los dos se espera que se use.
+ */
+function SeccionCumple({ cfg, upd }) {
+  const plantilla = cfg.plantilla_cumple || '';
+  const chequeo = validarPlantilla(plantilla);
+  const ejemplo = previewCumple(cfg.promo_cumple, plantilla, cfg.clinica_nombre);
+
+  return (
+    <ConfigSection
+      title="Saludo de cumpleaños"
+      subtitle="Lo que se le escribe al dueño el día que su mascota cumple años"
+    >
+      <ConfigField
+        label="Beneficio de cumpleaños"
+        value={cfg.promo_cumple}
+        onChange={upd('promo_cumple')}
+        placeholder="20% en la tienda toda la semana"
+      />
+      <p style={{ margin: '-6px 2px 14px', fontSize: 11.5, lineHeight: 1.5, color: 'var(--text-faint)' }}>
+        Se escribe tal cual en el mensaje, después de "Para celebrarlo le
+        tenemos". Si lo dejas vacío, el saludo sale igual pero sin ofrecer
+        nada: nunca queda la frase colgando.
+      </p>
+
+      <ConfigField
+        label="Mensaje propio (opcional)"
+        value={plantilla}
+        onChange={upd('plantilla_cumple')}
+        textarea
+        placeholder="Déjalo vacío para usar el mensaje de arriba"
+      />
+      <p style={{ margin: '-6px 2px 10px', fontSize: 11.5, lineHeight: 1.5, color: 'var(--text-faint)' }}>
+        Si escribes acá, este texto reemplaza el mensaje completo. Puedes usar{' '}
+        {VARIABLES.map((v, i) => (
+          <span key={v}>
+            {i > 0 && ', '}
+            <span className="mono" style={{ fontSize: 11 }}>{`{${v}}`}</span>
+          </span>
+        ))}
+        {' '}y se cambian por los datos de cada mascota.
+      </p>
+
+      {/* El error dice QUÉ variable está mal y no "revisa el mensaje". El
+          caso típico es un nombre casi correcto —{nombre} en vez de
+          {mascota}— y sin verlo escrito no se encuentra. */}
+      {!chequeo.ok && (
+        <div style={{
+          margin: '0 0 12px', padding: '9px 12px',
+          background: 'var(--danger-soft)', border: '1px solid var(--danger-ring)',
+          borderRadius: 'var(--r-md)', fontSize: 12, lineHeight: 1.5, color: 'var(--stone-800)',
+        }}>
+          {chequeo.desconocidas.length === 1 ? 'No existe la variable ' : 'No existen las variables '}
+          {chequeo.desconocidas.map((v, i) => (
+            <span key={v}>
+              {i > 0 && ', '}
+              <strong className="mono">{`{${v}}`}</strong>
+            </span>
+          ))}
+          . Si guardas así, al dueño le llega el texto entre llaves tal cual.
+          Las que existen son: {VARIABLES.map((v) => `{${v}}`).join(', ')}.
+        </div>
+      )}
+
+      <div>
+        <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 6, letterSpacing: '0.02em', textTransform: 'uppercase' }}>
+          Así le llega al dueño
+        </label>
+        <div style={{
+          padding: '11px 13px',
+          background: 'var(--verde-50)', border: '1px solid var(--verde-200)',
+          borderRadius: 'var(--r-md)', fontSize: 13, lineHeight: 1.55,
+          color: 'var(--stone-800)', whiteSpace: 'pre-wrap',
+        }}>
+          {ejemplo}
+        </div>
+        <p style={{ margin: '6px 0 0', fontSize: 11.5, color: 'var(--text-faint)' }}>
+          Con datos de ejemplo. El mensaje real usa el nombre de la mascota,
+          el del dueño y la edad que cumple.
+        </p>
+      </div>
+    </ConfigSection>
+  );
+}
+
 const CFG_DEFAULT = {
   perfil_nombre: '', tarjeta_profesional: '', correo: '', telefono: '', especialidad: '', foto_url: '',
   clinica_nombre: '', nit: '', direccion: '', telefono_principal: '', correo_contacto: '',
   notif_recordatorio_auto: true, notif_whatsapp: true, notif_email: false, notif_sonido: true,
+  // Migración 017. Las dos vacías: una clínica que no configura nada igual
+  // puede saludar, con el mensaje de solo felicitación.
+  promo_cumple: '', plantilla_cumple: '',
 };
 
 // null → '' para inputs controlados
@@ -337,6 +442,17 @@ export default function Configuracion() {
   const updBool = (k) => (v) => setCfg(c => ({ ...c, [k]: v }));
 
   const guardar = async () => {
+    // Una variable inventada no rompe nada del lado nuestro: se guarda, y
+    // el día del cumpleaños al dueño le llega "{nombre}" en medio del
+    // saludo. Se frena acá, que es donde todavía se puede corregir.
+    const chequeo = validarPlantilla(cfg.plantilla_cumple || '');
+    if (!chequeo.ok) {
+      alert(
+        `El mensaje de cumpleaños usa ${chequeo.desconocidas.map((v) => `{${v}}`).join(', ')}, ` +
+        `que no existe. Las variables válidas son: ${VARIABLES.map((v) => `{${v}}`).join(', ')}.`
+      );
+      return;
+    }
     setGuardando(true);
     try {
       const { user_id, updated_at, ...payload } = cfg;
@@ -475,15 +591,19 @@ export default function Configuracion() {
             )}
 
             {tab === 'notif' && (
-              <ConfigSection title="Notificaciones" subtitle="Define cómo y cuándo recibir alertas del sistema">
-                <ToggleRow label="Recordatorios de vacuna automáticos" desc="Envía mensajes 7 días antes" value={cfg.notif_recordatorio_auto} onChange={updBool('notif_recordatorio_auto')}/>
-                <ToggleRow label="Notificaciones WhatsApp"             desc="Recibir alertas en tu teléfono"      value={cfg.notif_whatsapp} onChange={updBool('notif_whatsapp')}/>
-                <ToggleRow label="Notificaciones por correo"           desc="Resumen diario por email"            value={cfg.notif_email}    onChange={updBool('notif_email')}/>
-                <ToggleRow label="Sonidos de alerta"                   desc="Reproducir tonos para citas próximas" value={cfg.notif_sonido}   onChange={updBool('notif_sonido')}/>
-                <p style={{ margin: '6px 2px 0', fontSize: 11.5, color: 'var(--text-faint)' }}>
-                  Recuerda pulsar <strong>Guardar cambios</strong> arriba para conservar estas preferencias.
-                </p>
-              </ConfigSection>
+              <>
+                <ConfigSection title="Notificaciones" subtitle="Define cómo y cuándo recibir alertas del sistema">
+                  <ToggleRow label="Recordatorios de vacuna automáticos" desc="Envía mensajes 7 días antes" value={cfg.notif_recordatorio_auto} onChange={updBool('notif_recordatorio_auto')}/>
+                  <ToggleRow label="Notificaciones WhatsApp"             desc="Recibir alertas en tu teléfono"      value={cfg.notif_whatsapp} onChange={updBool('notif_whatsapp')}/>
+                  <ToggleRow label="Notificaciones por correo"           desc="Resumen diario por email"            value={cfg.notif_email}    onChange={updBool('notif_email')}/>
+                  <ToggleRow label="Sonidos de alerta"                   desc="Reproducir tonos para citas próximas" value={cfg.notif_sonido}   onChange={updBool('notif_sonido')}/>
+                  <p style={{ margin: '6px 2px 0', fontSize: 11.5, color: 'var(--text-faint)' }}>
+                    Recuerda pulsar <strong>Guardar cambios</strong> arriba para conservar estas preferencias.
+                  </p>
+                </ConfigSection>
+
+                <SeccionCumple cfg={cfg} upd={upd}/>
+              </>
             )}
 
             {tab === 'whatsapp' && (
