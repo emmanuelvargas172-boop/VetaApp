@@ -3,7 +3,11 @@
 // RLS + `user_id default auth.uid()` aíslan los datos por veterinaria automáticamente:
 // no hace falta pasar user_id en inserts ni filtrar por él en selects.
 import { supabase } from '../lib/supabase';
-import { edadDesde } from '../utils/edad';
+import { edadDesde, hoyISO } from '../utils/edad';
+import {
+  sufijosVentana, diasDesdeCumple, fechaDelCumple, periodoDe,
+  edadQueCumple, traducirErrorAviso, cumplesPorSaludar,
+} from '../recall/cumples.js';
 import { revisarArchivo, traducirErrorSql } from '../archivos/limites.js';
 
 // ---------- helpers ----------
@@ -65,6 +69,154 @@ async function avisosRecientes(ids) {
     if (new Date(enviado) >= corte) recientes.add(id);
   }
   return recientes;
+}
+
+// ---------- cumpleaños (migración 017) ----------
+// `hoyISO()` y NO el helper `hoy()` de arriba. `hoy()` usa
+// `toISOString()`, que convierte a UTC: en Colombia, de 7 de la noche en
+// adelante, devuelve la fecha de MAÑANA. Para una vacuna que se avisa con
+// siete días de ventana eso no se nota; para un cumpleaños que dura un día
+// significa saludar el día equivocado a partir de las 19:00.
+
+// Las mascotas vivas cuyo cumpleaños cae en la ventana de 4 días.
+//
+// La consulta pide por SUFIJO de fecha (`like '*-10-28'`) y el filtro fino
+// lo hace `diasDesdeCumple` en JavaScript. Dos motivos: la regla del 29 de
+// febrero y el cruce de año no se escriben en SQL sin inventar, y así la
+// decisión queda en el módulo que SÍ tiene tests.
+//
+// El `like` con comodín al principio no usa índice. Es correcto para el
+// tamaño de estas tablas —la clínica más grande tiene cientos de
+// mascotas— y no se agrega un índice de expresión hasta que algo lo pida.
+async function cumplesDeHoy() {
+  const hoyLocal = hoyISO();
+  const sufijos = sufijosVentana(hoyLocal);
+  if (sufijos.length === 0) return [];
+
+  // `*` y no `%`: PostgREST traduce el asterisco, y dentro de la cadena de
+  // `.or()` el porcentaje hay que escaparlo a mano.
+  const filtro = sufijos.map((s) => `fecha_nacimiento.like.*-${s}`).join(',');
+
+  const rows = unwrap(await supabase.from('mascotas')
+    .select('id, nombre, especie, raza, fecha_nacimiento, duenos(nombre,telefono)')
+    .eq('fallecido', false)
+    .not('fecha_nacimiento', 'is', null)
+    .or(filtro));
+
+  const lista = [];
+  for (const m of rows) {
+    // El filtro fino: el sufijo trae a los nacidos ese día de CUALQUIER
+    // año, incluido el año en curso (edad 0, que no es cumpleaños).
+    const dias = diasDesdeCumple(m.fecha_nacimiento, hoyLocal);
+    if (dias == null) continue;
+
+    const d = m.duenos || {};
+    lista.push({
+      // `id` además de `mascota_id` porque las listas de React piden key y
+      // el resto de este archivo usa `id` para eso.
+      id: m.id,
+      mascota_id: m.id,
+      mascota_nombre: m.nombre,
+      especie: m.especie ?? null,
+      raza: m.raza ?? null,
+      fecha_nacimiento: m.fecha_nacimiento,
+      dueno_nombre: d.nombre ?? null,
+      dueno_telefono: d.telefono ?? null,
+      dias_desde: dias,
+      edad: edadQueCumple(m.fecha_nacimiento, hoyLocal),
+      // El periodo de SU cumpleaños, no el del año corriente. El 2 de
+      // enero, un cumpleaños del 31 de diciembre va con '2026'.
+      periodo: periodoDe(fechaDelCumple(m.fecha_nacimiento, hoyLocal)),
+      saludado_at: null,
+    });
+  }
+  // Los de hoy primero, la cola después.
+  return lista.sort((a, b) => a.dias_desde - b.dias_desde);
+}
+
+// Rellena `saludado_at` cruzando contra `avisos` por (mascota_id, periodo).
+//
+// Si la tabla todavía no tiene las columnas de la 017 se devuelve la lista
+// sin marcar en vez de romper la pantalla, igual que hace
+// `ultimoAvisoPorVacuna` con la vista de la 006.
+async function saludosDeCumple(items) {
+  if (items.length === 0) return items;
+  const { data, error } = await supabase.from('avisos')
+    .select('mascota_id, periodo, enviado_at')
+    .eq('tipo', 'cumple')
+    .in('mascota_id', items.map((i) => i.mascota_id));
+  if (error) {
+    console.warn('[cumples] sin historial de saludos:', error.message);
+    return items;
+  }
+  const mapa = new Map((data || []).map((a) => [`${a.mascota_id}|${a.periodo}`, a.enviado_at]));
+  return items.map((i) => ({ ...i, saludado_at: mapa.get(`${i.mascota_id}|${i.periodo}`) ?? null }));
+}
+
+// Cuántos cumpleaños de HOY faltan por saludar. Alimenta el badge del menú y la tarjeta
+// del Dashboard, que son dos rutas distintas: sin este helper el conteo
+// viviría dos veces y los dos números podrían discrepar.
+//
+// Cuenta los de hoy QUE TODAVÍA NO SE SALUDARON: al saludar, el número
+// baja, y cuando se saluda al último llega a cero. El criterio es
+// `cumplesPorSaludar` (recall/cumples.js) y es el mismo de la solapa.
+//
+// La cola NO se cuenta. El badge y el Dashboard contestan "qué necesita mi
+// atención hoy"; un contador que sigue en rojo tres días es un contador
+// que la veterinaria aprende a ignorar — el mismo razonamiento que ya está
+// escrito arriba de `/recordatorios/pendientes`.
+//
+// El try/catch no es decorativo: `/dashboard` resuelve un Promise.all, y
+// si esta consulta falla porque la 017 no corrió todavía, el dashboard
+// entero se cae. Devolver 0 lo degrada en vez de romperlo.
+async function contarCumplesHoy() {
+  try {
+    // `.then(saludosDeCumple)` porque `cumplesDeHoy` devuelve `saludado_at:
+    // null` en todas las filas; sin cruzar contra `avisos` el criterio no
+    // tendría con qué descontar. Es la misma composición que usa
+    // `/recordatorios/cumples`, y el criterio vive en `cumplesPorSaludar`.
+    const lista = await cumplesDeHoy().then(saludosDeCumple);
+    return cumplesPorSaludar(lista).length;
+  } catch (e) {
+    console.warn('[cumples] no se pudieron contar:', e?.message);
+    return 0;
+  }
+}
+
+// Vacunas con `proxima_dosis` en [desde, hasta] de mascotas que NO están
+// fallecidas. Alimenta los tres contadores del Dashboard.
+//
+// No usa `count(..., { head: true })`: ese helper no puede filtrar por la
+// tabla embebida. Se trae `mascotas(fallecido)` y se filtra en JavaScript,
+// igual que `/recordatorios/pendientes` y `/recordatorios/vacunas`, para
+// que el Dashboard, el badge y la lista cuenten lo mismo. Una vacuna con
+// `mascota_id` nulo se SIGUE contando (`mascotas` es null), como en esas
+// dos rutas.
+// TECHO DE 1000 FILAS, A PROPÓSITO Y DOCUMENTADO. Este contador trae filas en
+// vez de usar `count(..., { head: true })` porque `count` NO puede filtrar por
+// una tabla embebida, y el filtro de `fallecido` vive en `mascotas`. El costo
+// es que PostgREST corta en 1000 filas por defecto: a partir de la 1001 el
+// número queda silenciosamente corto. Son más de ~33 vacunas con
+// `proxima_dosis` por día en la ventana de 30 días, que no pasa con el tamaño
+// de estas clínicas, y es el MISMO techo que ya tenían `/recordatorios/
+// vacunas` y `/recordatorios/pendientes` antes de que el Dashboard se les
+// alineara, así que no es una regresión. El `console.warn` está para que, si
+// alguna vez pasa, se vea en vez de adivinarse: un número corto en la banda
+// roja del Dashboard no se nota mirando.
+//
+// La alternativa sin techo es contar el total exacto y restarle las fallecidas
+// exactas con `mascotas!inner(fallecido)` + `.eq('mascotas.fallecido', true)`
+// —el `!inner` ahí solo cuenta las que SÍ tienen mascota fallecida, así que las
+// de `mascota_id` nulo no entran en la resta y se siguen contando—. Son dos
+// consultas `head` por contador en vez de una, y no se probó contra el
+// servidor. Queda anotada para el día que el techo moleste.
+async function contarVacunasVivas(desde, hasta) {
+  const rows = unwrap(await supabase.from('vacunas').select('id, mascotas(fallecido)')
+    .gte('proxima_dosis', desde).lte('proxima_dosis', hasta));
+  if (rows.length >= 1000) {
+    console.warn(`[vacunas] el conteo de ${desde}..${hasta} tocó el techo de 1000 filas de PostgREST: el número del Dashboard puede estar corto.`);
+  }
+  return rows.filter((v) => !v.mascotas?.fallecido).length;
 }
 
 // Aplana la relación anidada de dueño sobre la mascota
@@ -225,6 +377,11 @@ async function parseMascotaBody(body, fotoActual = null) {
     fecha_nacimiento: nacimiento,
     peso: num(g('peso'), null),
     dueno_id: num(g('dueno_id'), null),
+    // Migración 017. Llega como TEXTO ('true'/'false') porque ModalMascota
+    // manda un FormData, y FormData convierte todo a cadena: un `false`
+    // booleano llegaría acá como 'false', que en JavaScript es verdadero.
+    // De ahí la comparación explícita contra la cadena.
+    fallecido: g('fallecido') === true || g('fallecido') === 'true',
     foto,
   };
 }
@@ -510,15 +667,16 @@ const routes = [
     // comparar contra un texto sin zona corre la frontera 5 horas en Colombia.
     const ahora = new Date();
     const inicioMes = new Date(ahora.getFullYear(), ahora.getMonth(), 1).toISOString();
-    const [citasHoy, atendidosHoy, citasAyer, totalMascotas, mascotasNuevasMes, vacunasProximas, vacunasUrgentes, vacunasSemana] = await Promise.all([
+    const [citasHoy, atendidosHoy, citasAyer, totalMascotas, mascotasNuevasMes, vacunasProximas, vacunasUrgentes, vacunasSemana, cumplesHoy] = await Promise.all([
       count('citas', (q) => q.eq('fecha', h)),
       count('citas', (q) => q.eq('fecha', h).eq('estado', 'atendida')),
       count('citas', (q) => q.eq('fecha', masDias(-1))),
       count('mascotas'),
       count('mascotas', (q) => q.gte('created_at', inicioMes)),
-      count('vacunas', (q) => q.gte('proxima_dosis', h).lte('proxima_dosis', masDias(30))),
-      count('vacunas', (q) => q.gte('proxima_dosis', h).lte('proxima_dosis', masDias(3))),
-      count('vacunas', (q) => q.gte('proxima_dosis', masDias(4)).lte('proxima_dosis', masDias(7))),
+      contarVacunasVivas(h, masDias(30)),
+      contarVacunasVivas(h, masDias(3)),
+      contarVacunasVivas(masDias(4), masDias(7)),
+      contarCumplesHoy(),
     ]);
 
     const [citasDelDiaRaw, citasSemanaRaw, mascotasEspecie] = await Promise.all([
@@ -547,7 +705,7 @@ const routes = [
 
     return {
       citasHoy, atendidosHoy, citasAyer, totalMascotas, mascotasNuevasMes,
-      vacunasProximas, vacunasUrgentes, vacunasSemana,
+      vacunasProximas, vacunasUrgentes, vacunasSemana, cumplesHoy,
       citasDelDia, semana, semanaHoy: idxDia(h), especies,
     };
   }},
@@ -610,38 +768,80 @@ const routes = [
   // contara también las ya avisadas, seguiría en rojo para siempre y la
   // veterinaria aprendería a ignorarlo.
   { m: 'GET', re: /^\/recordatorios\/pendientes$/, fn: async () => {
-    const urgentes = unwrap(await supabase.from('vacunas').select('id')
-      .gte('proxima_dosis', hoy()).lte('proxima_dosis', masDias(7)));
-    if (urgentes.length === 0) return { urgentes: 0 };
+    const [urgentesRaw, cumples] = await Promise.all([
+      supabase.from('vacunas').select('id, mascotas(fallecido)')
+        .gte('proxima_dosis', hoy()).lte('proxima_dosis', masDias(7)).then(unwrap),
+      contarCumplesHoy(),
+    ]);
+    // Un badge que cuenta una vacuna que la lista no muestra es un badge
+    // que nunca se puede bajar a cero.
+    const urgentes = urgentesRaw.filter((v) => !v.mascotas?.fallecido);
+    if (urgentes.length === 0) return { urgentes: 0, cumples };
     const avisados = await avisosRecientes(urgentes.map((v) => v.id));
-    return { urgentes: urgentes.filter((v) => !avisados.has(v.id)).length };
+    return { urgentes: urgentes.filter((v) => !avisados.has(v.id)).length, cumples };
   }},
   { m: 'GET', re: /^\/recordatorios\/vacunas$/, fn: async ({ params = {} }) => {
     const dias = parseInt(params.dias) || 30;
+    // `fallecido` entra en el select y el filtro se hace en JavaScript, y
+    // no con `mascotas!inner(...)` + `.eq('mascotas.fallecido', false)`:
+    // el hint de inner join cambia la forma de la respuesta para TODAS las
+    // filas, incluidas las que tienen `mascota_id` nulo, que hoy se
+    // devuelven con nombre null y así seguirían. Filtrar acá cuesta una
+    // línea y no cambia nada más.
     const rows = unwrap(await supabase.from('vacunas')
-      .select('*, mascotas(nombre,especie,raza,duenos(nombre,telefono))')
+      .select('*, mascotas(nombre,especie,raza,fallecido,duenos(nombre,telefono))')
       .gte('proxima_dosis', hoy()).lte('proxima_dosis', masDias(dias))
       .order('proxima_dosis', { ascending: true }));
-    const avisos = await ultimoAvisoPorVacuna(rows.map((v) => v.id));
-    return rows.map((v) => {
+    const vivas = rows.filter((v) => !v.mascotas?.fallecido);
+    const avisos = await ultimoAvisoPorVacuna(vivas.map((v) => v.id));
+    return vivas.map((v) => {
       const m = v.mascotas || {}; const d = m.duenos || {}; const { mascotas, ...r } = v;
       return { ...r, mascota_nombre: m.nombre ?? null, especie: m.especie ?? null, raza: m.raza ?? null,
                dueno_nombre: d.nombre ?? null, dueno_telefono: d.telefono ?? null,
                avisado_at: avisos.get(v.id) ?? null };
     });
   }},
+  // Cumpleaños de la ventana (hoy y los 3 días anteriores), con el dueño
+  // pegado y el saludo ya registrado si lo hay.
+  //
+  // Devuelve un sobre `{ items, sin_fecha }` y no un arreglo pelado porque
+  // el estado vacío de la solapa necesita el segundo número: una mascota
+  // sin fecha de nacimiento NUNCA va a aparecer en esta lista, y ese es el
+  // techo real de la función. Pedirlo en una segunda ruta serían dos
+  // viajes para pintar una pantalla.
+  { m: 'GET', re: /^\/recordatorios\/cumples$/, fn: async () => {
+    const [items, sin_fecha] = await Promise.all([
+      cumplesDeHoy().then(saludosDeCumple),
+      count('mascotas', (q) => q.is('fecha_nacimiento', null).eq('fallecido', false)),
+    ]);
+    return { items, sin_fecha };
+  }},
   // Registro de un aviso ya enviado. Lo llama la página DESPUÉS de abrir
   // WhatsApp: no envía nada, solo deja constancia de que se escribió.
-  // Copia nombre y teléfono porque la vacuna puede borrarse después.
+  // Copia nombre y teléfono porque la vacuna o la mascota pueden borrarse
+  // después (las dos FK son `on delete set null`).
+  //
+  // `tipo` por defecto 'vacuna' para que las llamadas que ya existen sigan
+  // funcionando sin tocarlas: Recordatorios.jsx manda solo `vacuna_id`.
   { m: 'POST', re: /^\/recordatorios\/avisos$/, fn: async ({ body }) => {
-    const { vacuna_id, mascota_nombre, dueno_nombre, telefono, mensaje } = body || {};
-    return unwrap(await supabase.from('avisos').insert({
+    const { vacuna_id, mascota_id, tipo, periodo, mascota_nombre, dueno_nombre, telefono, mensaje } = body || {};
+    const { data, error } = await supabase.from('avisos').insert({
+      tipo: tipo || 'vacuna',
       vacuna_id: vacuna_id ?? null,
+      mascota_id: mascota_id ?? null,
+      periodo: periodo ?? null,
       mascota_nombre: mascota_nombre || null,
       dueno_nombre: dueno_nombre || null,
       telefono: telefono || null,
       mensaje: mensaje || null,
-    }).select('*').single());
+    }).select('*').single();
+    // No pasa por `unwrap`: el 23505 del índice único anual es un rechazo
+    // ESPERADO —dos saludos a la misma mascota el mismo año— y la clínica
+    // tiene que leerlo en castellano, no el texto de Postgres.
+    // `traducirErrorAviso` devuelve null para lo que no conoce, y entonces
+    // sale el mensaje crudo.
+    if (error) throw apiError(traducirErrorAviso(error.message) || error.message);
+    return data;
   }},
   { m: 'GET', re: /^\/recordatorios\/avisos$/, fn: async ({ params = {} }) => {
     const dias = parseInt(params.dias) || 30;

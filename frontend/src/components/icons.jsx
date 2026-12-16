@@ -114,6 +114,13 @@ export const IconSyringe = mkIcon(<>
   <path d="m5 19-3 3"/>
   <path d="m14 4 6 6"/>
 </>);
+export const IconGift = mkIcon(<>
+  <rect x="3" y="8" width="18" height="13" rx="2"/>
+  <line x1="12" y1="8" x2="12" y2="21"/>
+  <line x1="3" y1="13" x2="21" y2="13"/>
+  <path d="M12 8C12 8 10.5 3 7.5 3a2.5 2.5 0 0 0 0 5z"/>
+  <path d="M12 8C12 8 13.5 3 16.5 3a2.5 2.5 0 0 1 0 5z"/>
+</>);
 export const IconFilter = mkIcon(<polygon points="22 3 2 3 10 12.5 10 19 14 21 14 12.5 22 3"/>);
 export const IconTrending = mkIcon(<polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/>);
 export const IconUser = mkIcon(<><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/></>);

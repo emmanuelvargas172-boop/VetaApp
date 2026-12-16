@@ -8,6 +8,7 @@ const INICIAL = {
   nombre: '', especie: 'perro', especieOtro: '', raza: '',
   fecha_nacimiento: '', edad_anios: '', edad_meses: '', peso: '',
   dueno_cedula: '', dueno_nombre: '', dueno_telefono: '', dueno_telefono2: '', dueno_direccion: '',
+  fallecido: false,
   foto: null,
 };
 
@@ -53,6 +54,10 @@ export default function ModalMascota({ isOpen, onClose, onSuccess, mascotaEditar
         dueno_telefono: mascotaEditar.dueno_telefono || '',
         dueno_telefono2: mascotaEditar.dueno_telefono2 || '',
         dueno_direccion: mascotaEditar.dueno_direccion || '',
+        // `!!` y no el valor crudo: una mascota creada antes de la 017
+        // puede traer undefined desde una respuesta vieja en caché, y un
+        // checkbox con `checked={undefined}` queda sin control.
+        fallecido: !!mascotaEditar.fallecido,
         foto: null,
       });
       setPreview(mascotaEditar.foto || null);
@@ -142,6 +147,9 @@ export default function ModalMascota({ isOpen, onClose, onSuccess, mascotaEditar
       fd.append('edad_meses', form.edad_meses || 0);
       fd.append('peso', form.peso || '');
       fd.append('dueno_id', dueno_id);
+      // FormData convierte todo a texto: esto llega a axios.js como
+      // 'true' o 'false', y `parseMascotaBody` lo compara contra la cadena.
+      fd.append('fallecido', form.fallecido ? 'true' : 'false');
       if (form.foto) fd.append('foto', form.foto);
 
       const { data } = editando
@@ -346,6 +354,36 @@ export default function ModalMascota({ isOpen, onClose, onSuccess, mascotaEditar
               </div>
             </div>
           </div>
+
+          {/* La casilla va ACÁ, al final y discreta, y NUNCA junto al
+              nombre. Es el único campo del formulario que se marca una vez
+              en la vida, y arriba lo único que logra es que alguien lo
+              marque por error con el cliente en frente.
+
+              La consecuencia se escribe al lado, no en un tooltip: ese es el
+              propósito entero del campo —que no le llegue un saludo de
+              cumpleaños a una familia que acaba de perder a su mascota— y si
+              no se lee ahí no se lee en ningún lado.
+
+              Nada se borra ni se oculta: la ficha, la historia clínica y los
+              archivos siguen enteros. Solo dejan de salir los recordatorios,
+              los de vacuna y los de cumpleaños: mandar un recordatorio de
+              vacuna para una mascota muerta es el mismo error y cuesta una
+              línea evitarlo. */}
+          <label className="flex items-start gap-3 mt-2 p-3 rounded-xl border border-gray-200 bg-gray-50 cursor-pointer">
+            <input
+              type="checkbox"
+              className="mt-0.5 w-4 h-4 accent-verde-claro cursor-pointer"
+              checked={form.fallecido}
+              onChange={(e) => setForm((f) => ({ ...f, fallecido: e.target.checked }))}
+            />
+            <span className="text-sm text-gray-700">
+              Esta mascota falleció
+              <span className="block text-xs text-gray-500 mt-0.5">
+                No recibirá recordatorios ni saludos. Su historia clínica y sus archivos se conservan.
+              </span>
+            </span>
+          </label>
 
           {/* Botones */}
           <div className="flex items-center justify-end gap-3 pt-2 border-t border-gray-100">

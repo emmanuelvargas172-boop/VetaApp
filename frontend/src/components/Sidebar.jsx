@@ -42,16 +42,26 @@ export default function Sidebar() {
   // Vacunas urgentes de verdad (hoy y los próximos 7 días), el mismo criterio
   // que usa la página de Recordatorios. Antes el badge decía 4 siempre.
   const [urgentes, setUrgentes] = useState(0);
+  // Los cumpleaños de HOY que todavía no se saludaron, no la cola de 3
+  // días. Un badge que no baja se aprende a ignorar: es el mismo
+  // razonamiento por el que `urgentes` descuenta las vacunas ya avisadas.
+  // El criterio lo aplica el servidor (`cumplesPorSaludar`) y es el mismo
+  // de la tarjeta del Dashboard y del numerito de la solapa.
+  const [cumples, setCumples] = useState(0);
 
   useEffect(() => {
     api.get('/configuracion').then(res => setPerfil(res.data)).catch(() => {});
   }, []);
 
   useEffect(() => {
-    if (!verRecordatorios) { setUrgentes(0); return; }
+    if (!verRecordatorios) { setUrgentes(0); setCumples(0); return; }
     let vivo = true;
     const cargar = () => api.get('/recordatorios/pendientes')
-      .then(res => { if (vivo) setUrgentes(res.data?.urgentes || 0); })
+      .then(res => {
+        if (!vivo) return;
+        setUrgentes(res.data?.urgentes || 0);
+        setCumples(res.data?.cumples || 0);
+      })
       .catch(() => {});
     cargar();
     // Sin websockets: se refresca al volver a la pestaña y cada 5 minutos,
@@ -131,7 +141,10 @@ export default function Sidebar() {
             botones que la base de datos va a rechazar. */}
         {NAV.filter(({ modulo }) => !modulo || tieneModulo(modulo)).map(({ path, id, label, Icon }) => {
           const active = isActive(path);
-          const count = id === 'recordatorios' ? urgentes : 0;
+          // Un solo número para las dos solapas. Separar el badge en dos
+          // pediría dos entradas de menú, y Recordatorios es un lugar, no
+          // dos: lo que el badge contesta es "¿tengo algo pendiente ahí?".
+          const count = id === 'recordatorios' ? urgentes + cumples : 0;
           return (
             <button
               key={id}

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api/axios';
+import { useAuth } from '../lib/AuthContext';
 import { openAdminWhatsApp, msgResumenDia } from '../utils/whatsapp';
 import { useEsMovil } from '../lib/useEsMovil';
 import {
@@ -9,7 +10,7 @@ import {
 } from '../components/ui';
 import {
   IconCalendar, IconCheckCircle, IconPaw, IconSyringe,
-  IconWhatsApp, IconPlus, IconAlert, IconArrowRight,
+  IconWhatsApp, IconPlus, IconAlert, IconArrowRight, IconGift,
   SpeciesAvatar, especieCfg,
 } from '../components/icons';
 
@@ -94,6 +95,7 @@ export default function Dashboard() {
   const [perfil, setPerfil] = useState(null);
   const [cargando, setCargando] = useState(true);
   const navigate = useNavigate();
+  const { tieneModulo } = useAuth();
   const esMovil = useEsMovil();
 
   useEffect(() => {
@@ -115,7 +117,7 @@ export default function Dashboard() {
 
   const stats = datos || {
     citasHoy: 0, atendidosHoy: 0, citasAyer: 0, totalMascotas: 0, mascotasNuevasMes: 0,
-    vacunasProximas: 0, vacunasUrgentes: 0, citasDelDia: [], semana: [], especies: [], semanaHoy: -1,
+    vacunasProximas: 0, vacunasUrgentes: 0, cumplesHoy: 0, citasDelDia: [], semana: [], especies: [], semanaHoy: -1,
   };
   const progreso = stats.citasHoy > 0 ? Math.round((stats.atendidosHoy / stats.citasHoy) * 100) : 0;
   const proximaIdx = (stats.citasDelDia || []).findIndex(c => c.estado !== 'atendida');
@@ -170,6 +172,42 @@ export default function Dashboard() {
               background: 'var(--surface)', border: '1px solid var(--danger-ring)', color: 'var(--danger)', cursor: 'pointer',
               display: 'inline-flex', alignItems: 'center', gap: 4,
             }}>Revisar <IconArrowRight size={12}/></button>
+          </div>
+        )}
+
+        {/* POR QUÉ SE PIDE EL MÓDULO ACÁ. `/dashboard` cuenta cumpleaños
+            para todos los planes —leer `mascotas` lo permite la RLS de
+            cualquier plan— pero la pantalla para saludar está detrás del
+            módulo de recordatorios. Sin esta condición, una clínica en plan
+            Esencial leería "2 mascotas cumplen años hoy", pulsaría Saludar
+            y aterrizaría en una pantalla de venta. Prometer y cobrar en el
+            mismo clic es la forma más rápida de que no vuelva a creernos.
+
+            Verde y no rojo, al contrario del aviso de vacunas de arriba:
+            esto no es una urgencia, es una oportunidad. Si las dos cosas se
+            ven igual, la veterinaria deja de distinguir qué tiene que
+            atender ya. */}
+        {tieneModulo('recordatorios') && stats.cumplesHoy > 0 && (
+          <div style={{
+            display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px',
+            background: 'linear-gradient(90deg, var(--verde-50), transparent 80%)',
+            border: '1px solid var(--verde-200)', borderRadius: 'var(--r-lg)', marginBottom: 16,
+          }}>
+            <div style={{ width: 28, height: 28, borderRadius: 8, background: 'var(--surface)', border: '1px solid var(--verde-200)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: 'var(--verde-600)' }}>
+              <IconGift size={14}/>
+            </div>
+            <p style={{ margin: 0, fontSize: 13, color: 'var(--stone-800)' }}>
+              <strong style={{ color: 'var(--verde-700)' }}>
+                {stats.cumplesHoy === 1 ? '1 mascota cumple años hoy' : `${stats.cumplesHoy} mascotas cumplen años hoy`}
+              </strong>
+              {' '}· un mensaje al dueño vale más que un descuento
+            </p>
+            <div style={{ flex: 1 }}/>
+            <button onClick={() => navigate('/app/recordatorios?tab=cumples')} style={{
+              fontSize: 12, fontWeight: 600, padding: '4px 10px', borderRadius: 6,
+              background: 'var(--surface)', border: '1px solid var(--verde-200)', color: 'var(--verde-700)', cursor: 'pointer',
+              display: 'inline-flex', alignItems: 'center', gap: 4,
+            }}>Saludar <IconArrowRight size={12}/></button>
           </div>
         )}
 

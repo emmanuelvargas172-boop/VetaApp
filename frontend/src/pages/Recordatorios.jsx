@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import api from '../api/axios';
 import {
   openAdminWhatsApp, msgVacunaUrgente,
@@ -12,6 +13,8 @@ import {
   SpeciesAvatar, IconSyringe,
 } from '../components/icons';
 import { useEsMovil } from '../lib/useEsMovil';
+import Solapas from '../components/SolapasRecordatorios.jsx';
+import SolapaCumples from '../components/SolapaCumples.jsx';
 
 function calcDias(proxima_dosis) {
   const hoy = new Date().toISOString().split('T')[0];
@@ -353,7 +356,12 @@ function PanelEnvio({ cola, indice, enviados, onEnviar, onSaltar, onCerrar }) {
   );
 }
 
-export default function Recordatorios() {
+// Se renombra y deja de ser el export default: ahora es UNA de las dos
+// solapas. Nada de su cuerpo cambia salvo el <Solapas> del Step siguiente.
+// No se refactoriza nada más de este archivo en esta tarea: son 630 líneas
+// que hoy funcionan y mezclar el cambio de solapas con una limpieza
+// volvería imposible saber cuál de los dos rompió qué.
+function SolapaVacunas({ tab, onTab }) {
   // Se lee una sola vez acá y baja por props hasta la fila: el hook abre un
   // listener de matchMedia, y llamarlo dentro de RecordatorioRow abriría uno
   // por cada vacuna de la lista.
@@ -367,6 +375,19 @@ export default function Recordatorios() {
   const [cola, setCola] = useState(null);
   const [indice, setIndice] = useState(0);
   const [enviados, setEnviados] = useState(0);
+  // El numerito de la solapa Cumpleaños, visto desde acá. Sale de la misma
+  // ruta que alimenta el badge del menú (`/recordatorios/pendientes`) para
+  // que los dos números sean el mismo por construcción. Si falla se queda
+  // en 0: es un adorno de la solapa, no puede tumbar la lista de vacunas.
+  const [cumples, setCumples] = useState(0);
+
+  useEffect(() => {
+    let vivo = true;
+    api.get('/recordatorios/pendientes')
+      .then((res) => { if (vivo) setCumples(res.data?.cumples || 0); })
+      .catch(() => {});
+    return () => { vivo = false; };
+  }, []);
 
   const cargar = async () => {
     setCargando(true);
@@ -466,6 +487,7 @@ export default function Recordatorios() {
         }
       />
       <Page>
+        <Solapas tab={tab} onTab={onTab} cumples={cumples}/>
         {/* Stats + filtros. En celular se apilan: el anillo de 72px más el
             título no caben en la mitad de una pantalla de 390px. */}
         <div style={{ display: 'grid', gridTemplateColumns: esMovil ? '1fr' : '1.5fr 1fr', gap: 14, marginBottom: 14 }}>
@@ -628,4 +650,33 @@ export default function Recordatorios() {
       )}
     </>
   );
+}
+
+/**
+ * Elige solapa y nada más.
+ *
+ * El `?tab=cumples` existe para que la tarjeta del Dashboard y el badge
+ * del menú puedan enlazar directo a los cumpleaños. Es el mismo mecanismo
+ * que ya usa Configuracion.jsx con `?tab=plan`, incluido el borrado del
+ * parámetro al cambiar de solapa: si quedara en la URL, recargar la
+ * página devolvería siempre a la solapa del enlace y no a la que la
+ * veterinaria estaba mirando.
+ *
+ * Cada solapa trae su propio Topbar. El subtítulo de vacunas cuenta
+ * vacunas y el de cumpleaños cuenta cumpleaños; un Topbar compartido
+ * tendría que decir las dos cosas siempre, y la mitad sería ruido.
+ */
+export default function Recordatorios() {
+  const [params, setParams] = useSearchParams();
+  const pedida = params.get('tab');
+  const [tab, setTab] = useState(pedida === 'cumples' ? 'cumples' : 'vacunas');
+
+  const irA = (id) => {
+    setTab(id);
+    if (params.has('tab')) { params.delete('tab'); setParams(params, { replace: true }); }
+  };
+
+  return tab === 'cumples'
+    ? <SolapaCumples tab={tab} onTab={irA}/>
+    : <SolapaVacunas tab={tab} onTab={irA}/>;
 }
