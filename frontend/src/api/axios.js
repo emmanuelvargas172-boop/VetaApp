@@ -724,23 +724,33 @@ const routes = [
   // contara también las ya avisadas, seguiría en rojo para siempre y la
   // veterinaria aprendería a ignorarlo.
   { m: 'GET', re: /^\/recordatorios\/pendientes$/, fn: async () => {
-    const [urgentes, cumples] = await Promise.all([
-      supabase.from('vacunas').select('id')
+    const [urgentesRaw, cumples] = await Promise.all([
+      supabase.from('vacunas').select('id, mascotas(fallecido)')
         .gte('proxima_dosis', hoy()).lte('proxima_dosis', masDias(7)).then(unwrap),
       contarCumplesHoy(),
     ]);
+    // Un badge que cuenta una vacuna que la lista no muestra es un badge
+    // que nunca se puede bajar a cero.
+    const urgentes = urgentesRaw.filter((v) => !v.mascotas?.fallecido);
     if (urgentes.length === 0) return { urgentes: 0, cumples };
     const avisados = await avisosRecientes(urgentes.map((v) => v.id));
     return { urgentes: urgentes.filter((v) => !avisados.has(v.id)).length, cumples };
   }},
   { m: 'GET', re: /^\/recordatorios\/vacunas$/, fn: async ({ params = {} }) => {
     const dias = parseInt(params.dias) || 30;
+    // `fallecido` entra en el select y el filtro se hace en JavaScript, y
+    // no con `mascotas!inner(...)` + `.eq('mascotas.fallecido', false)`:
+    // el hint de inner join cambia la forma de la respuesta para TODAS las
+    // filas, incluidas las que tienen `mascota_id` nulo, que hoy se
+    // devuelven con nombre null y así seguirían. Filtrar acá cuesta una
+    // línea y no cambia nada más.
     const rows = unwrap(await supabase.from('vacunas')
-      .select('*, mascotas(nombre,especie,raza,duenos(nombre,telefono))')
+      .select('*, mascotas(nombre,especie,raza,fallecido,duenos(nombre,telefono))')
       .gte('proxima_dosis', hoy()).lte('proxima_dosis', masDias(dias))
       .order('proxima_dosis', { ascending: true }));
-    const avisos = await ultimoAvisoPorVacuna(rows.map((v) => v.id));
-    return rows.map((v) => {
+    const vivas = rows.filter((v) => !v.mascotas?.fallecido);
+    const avisos = await ultimoAvisoPorVacuna(vivas.map((v) => v.id));
+    return vivas.map((v) => {
       const m = v.mascotas || {}; const d = m.duenos || {}; const { mascotas, ...r } = v;
       return { ...r, mascota_nombre: m.nombre ?? null, especie: m.especie ?? null, raza: m.raza ?? null,
                dueno_nombre: d.nombre ?? null, dueno_telefono: d.telefono ?? null,
