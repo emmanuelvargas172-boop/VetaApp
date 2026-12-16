@@ -7,6 +7,7 @@ import {
   VetaAppLogo,
 } from './icons';
 import { useAuth } from '../lib/AuthContext';
+import { AVISOS_CAMBIARON } from '../lib/avisosEvento.js';
 
 const IconLogout = ({ size = 15, color = 'currentColor' }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
@@ -68,8 +69,17 @@ export default function Sidebar() {
     // que para un contador de vacunas es más que suficiente.
     const alVolver = () => { if (document.visibilityState === 'visible') cargar(); };
     document.addEventListener('visibilitychange', alVolver);
+    // Un saludo recién mandado no espera al reloj. Sin esto, la veterinaria
+    // ve bajar la tarjeta y el numerito de la solapa en el mismo clic
+    // mientras este badge sigue con el número de antes hasta 5 minutos.
+    window.addEventListener(AVISOS_CAMBIARON, cargar);
     const t = setInterval(cargar, 5 * 60 * 1000);
-    return () => { vivo = false; document.removeEventListener('visibilitychange', alVolver); clearInterval(t); };
+    return () => {
+      vivo = false;
+      document.removeEventListener('visibilitychange', alVolver);
+      window.removeEventListener(AVISOS_CAMBIARON, cargar);
+      clearInterval(t);
+    };
   }, [verRecordatorios]);
 
   const nombre = (perfil?.perfil_nombre || '').trim();

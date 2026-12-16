@@ -3,6 +3,7 @@ import api from '../api/axios';
 import { linkWhatsApp, normalizarTelefonoCO } from '../utils/whatsapp';
 import { msgCumple } from '../recall/textos.js';
 import { cumplesPorSaludar } from '../recall/cumples.js';
+import { avisarCambioDeAvisos } from '../lib/avisosEvento.js';
 import { Card, Button, Badge, Topbar, Page } from './ui';
 import { IconWhatsApp, IconGift, IconCheckCircle, SpeciesAvatar } from './icons';
 import Solapas from './SolapasRecordatorios.jsx';
@@ -161,7 +162,20 @@ export default function SolapaCumples({ tab, onTab }) {
       dueno_nombre: item.dueno_nombre,
       telefono: item.dueno_telefono,
       mensaje,
-    }).catch((e) => console.warn('[cumples] no se registró el saludo:', e?.message));
+    })
+      .catch((e) => console.warn('[cumples] no se registró el saludo:', e?.message))
+      // El aviso al badge del menú va acá por dos razones.
+      //
+      // En `finally` y no en `then`: el rechazo esperado del índice único
+      // —ya saludada este año— también deja al servidor con la cuenta
+      // correcta, así que el badge igual tiene que refrescarse.
+      //
+      // DESPUÉS del POST y no en el mismo clic: el Sidebar no descuenta
+      // nada por su cuenta, le vuelve a preguntar al servidor. Si se
+      // avisara antes de que el insert llegue, se traería el número viejo
+      // y el badge quedaría igual de desactualizado, que es justo el
+      // defecto que esto viene a cerrar.
+      .finally(avisarCambioDeAvisos);
 
     // Optimista, como en vacunas: la fila se marca sin esperar al servidor.
     const ahora = new Date().toISOString();
