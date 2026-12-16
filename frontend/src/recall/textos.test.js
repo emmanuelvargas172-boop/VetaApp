@@ -294,3 +294,40 @@ describe('msgCumple · espacios adentro de las llaves', () => {
     expect(r).toContain('Noah');
   });
 });
+
+// ─── Revisión final · hallazgo 1: variables con ñ, tilde o guion ──────────────
+// `\w` no incluye ñ, tildes ni guion: el validador no las veía y la variable
+// salía cruda en el WhatsApp del cliente.
+describe('validarPlantilla · caracteres que \\w no cubre', () => {
+  it('reporta {dueño} (con ñ) como desconocida', () => {
+    expect(validarPlantilla('Hola {dueño}')).toEqual({ ok: false, desconocidas: ['dueño'] });
+  });
+
+  it('reporta {mascota-nombre} (con guion) como desconocida', () => {
+    expect(validarPlantilla('{mascota-nombre}')).toEqual({ ok: false, desconocidas: ['mascota-nombre'] });
+  });
+
+  it('reporta una variable con tilde ({clínica}) como desconocida', () => {
+    expect(validarPlantilla('Desde {clínica}')).toEqual({ ok: false, desconocidas: ['clínica'] });
+  });
+
+  it('reporta {dos palabras} entera como desconocida', () => {
+    expect(validarPlantilla('Hola { dos palabras }')).toEqual({ ok: false, desconocidas: ['dos palabras'] });
+  });
+
+  it('no confunde llaves vacías con una variable', () => {
+    expect(validarPlantilla('a {} b { } c')).toEqual({ ok: true, desconocidas: [] });
+  });
+});
+
+describe('msgCumple · la variable desconocida sigue cruda', () => {
+  it('{dueño} con ñ queda cruda en la salida, no se borra', () => {
+    const r = msgCumple({ ...BASE, plantilla: 'Hola {dueño}, feliz cumple {mascota}' });
+    expect(r).toBe('Hola {dueño}, feliz cumple Noah');
+  });
+
+  it('{mascota-nombre} queda cruda y {dos palabras} también', () => {
+    expect(msgCumple({ ...BASE, plantilla: '{mascota-nombre}' })).toBe('{mascota-nombre}');
+    expect(msgCumple({ ...BASE, plantilla: 'x { dos palabras } y' })).toBe('x { dos palabras } y');
+  });
+});

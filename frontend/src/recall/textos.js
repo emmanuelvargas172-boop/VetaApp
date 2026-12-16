@@ -46,10 +46,25 @@ export const EJEMPLO = Object.freeze({ mascota: 'Noah', dueno: 'Ángela', edad: 
 // el cliente de la clínica, no la veterinaria.
 const textoAnios = (n) => `${n} año${n === 1 ? '' : 's'}`;
 
-// Regex de variables: acepta espacios opcionales adentro de las llaves
-// (`{ mascota }` y `{mascota}` son lo mismo). Vive una sola vez acá para
-// que `interpolar` y `validarPlantilla` nunca puedan divergir.
-const VAR_RE = /\{\s*(\w+)\s*\}/g;
+// Regex de variables: todo lo que esté escrito entre llaves, y NO solo lo
+// que parezca un identificador. Dos defectos ya se corrigieron en esta
+// línea y son el mismo: primero los espacios (`{ mascota }`), después los
+// caracteres. `\w` no incluye la ñ, las tildes ni el guion, así que
+// `{dueño}` —la forma en que un teclado en español escribe la variable
+// `{dueno}— no matcheaba, `validarPlantilla` no la veía, Ajustes dejaba
+// guardar e `interpolar` la mandaba cruda al cliente. El validador tiene
+// que ver lo que se equivoca la gente, y lo que se equivoca la gente es,
+// por definición, lo que no se parece a una variable válida.
+//
+// DECISIÓN SOBRE `{ dos palabras }`: SE CAPTURA entera ("dos palabras") y
+// se reporta como desconocida. Con `[^}\s]+` esa llave no matchearía, el
+// validador la dejaría pasar y saldría cruda en el WhatsApp. Se exigen
+// llaves sin otras llaves adentro, y al menos un carácter visible: `{}` y
+// `{ }` no son un intento de variable y no se reportan.
+//
+// Vive una sola vez acá para que `interpolar` y `validarPlantilla` nunca
+// puedan divergir.
+const VAR_RE = /\{\s*([^{}\s](?:[^{}]*[^{}\s])?)\s*\}/g;
 
 // Reemplaza {llave} (o { llave }) por su valor. Lo que no reconoce lo deja
 // CRUDO y no lo borra: una variable inventada tiene que verse.
