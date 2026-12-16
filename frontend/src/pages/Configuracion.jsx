@@ -347,7 +347,9 @@ function SeccionCumple({ cfg, upd }) {
             <span className="mono" style={{ fontSize: 11 }}>{`{${v}}`}</span>
           </span>
         ))}
-        {' '}y se cambian por los datos de cada mascota.
+        {' '}y se cambian por los datos de cada mascota. Ojo con{' '}
+        <span className="mono" style={{ fontSize: 11 }}>{'{edad}'}</span>: ya trae la
+        palabra (queda «3 años»), así que no le agregues «años» detrás.
       </p>
 
       {/* El error dice QUÉ variable está mal y no "revisa el mensaje". El
@@ -366,7 +368,7 @@ function SeccionCumple({ cfg, upd }) {
               <strong className="mono">{`{${v}}`}</strong>
             </span>
           ))}
-          . Si guardas así, al dueño le llega el texto entre llaves tal cual.
+          . No vas a poder guardar hasta corregirlo.
           Las que existen son: {VARIABLES.map((v) => `{${v}}`).join(', ')}.
         </div>
       )}
