@@ -6,7 +6,7 @@ import { supabase } from '../lib/supabase';
 import { edadDesde, hoyISO } from '../utils/edad';
 import {
   sufijosVentana, diasDesdeCumple, fechaDelCumple, periodoDe,
-  edadQueCumple, traducirErrorAviso,
+  edadQueCumple, traducirErrorAviso, cumplesPorSaludar,
 } from '../recall/cumples.js';
 import { revisarArchivo, traducirErrorSql } from '../archivos/limites.js';
 
@@ -153,9 +153,13 @@ async function saludosDeCumple(items) {
   return items.map((i) => ({ ...i, saludado_at: mapa.get(`${i.mascota_id}|${i.periodo}`) ?? null }));
 }
 
-// Cuántas mascotas cumplen HOY. Alimenta el badge del menú y la tarjeta
+// Cuántos cumpleaños de HOY faltan por saludar. Alimenta el badge del menú y la tarjeta
 // del Dashboard, que son dos rutas distintas: sin este helper el conteo
 // viviría dos veces y los dos números podrían discrepar.
+//
+// Cuenta los de hoy QUE TODAVÍA NO SE SALUDARON: al saludar, el número
+// baja, y cuando se saluda al último llega a cero. El criterio es
+// `cumplesPorSaludar` (recall/cumples.js) y es el mismo de la solapa.
 //
 // La cola NO se cuenta. El badge y el Dashboard contestan "qué necesita mi
 // atención hoy"; un contador que sigue en rojo tres días es un contador
@@ -167,12 +171,31 @@ async function saludosDeCumple(items) {
 // entero se cae. Devolver 0 lo degrada en vez de romperlo.
 async function contarCumplesHoy() {
   try {
-    const lista = await cumplesDeHoy();
-    return lista.filter((c) => c.dias_desde === 0).length;
+    // `.then(saludosDeCumple)` porque `cumplesDeHoy` devuelve `saludado_at:
+    // null` en todas las filas; sin cruzar contra `avisos` el criterio no
+    // tendría con qué descontar. Es la misma composición que usa
+    // `/recordatorios/cumples`, y el criterio vive en `cumplesPorSaludar`.
+    const lista = await cumplesDeHoy().then(saludosDeCumple);
+    return cumplesPorSaludar(lista).length;
   } catch (e) {
     console.warn('[cumples] no se pudieron contar:', e?.message);
     return 0;
   }
+}
+
+// Vacunas con `proxima_dosis` en [desde, hasta] de mascotas que NO están
+// fallecidas. Alimenta los tres contadores del Dashboard.
+//
+// No usa `count(..., { head: true })`: ese helper no puede filtrar por la
+// tabla embebida. Se trae `mascotas(fallecido)` y se filtra en JavaScript,
+// igual que `/recordatorios/pendientes` y `/recordatorios/vacunas`, para
+// que el Dashboard, el badge y la lista cuenten lo mismo. Una vacuna con
+// `mascota_id` nulo se SIGUE contando (`mascotas` es null), como en esas
+// dos rutas.
+async function contarVacunasVivas(desde, hasta) {
+  const rows = unwrap(await supabase.from('vacunas').select('id, mascotas(fallecido)')
+    .gte('proxima_dosis', desde).lte('proxima_dosis', hasta));
+  return rows.filter((v) => !v.mascotas?.fallecido).length;
 }
 
 // Aplana la relación anidada de dueño sobre la mascota
@@ -629,9 +652,9 @@ const routes = [
       count('citas', (q) => q.eq('fecha', masDias(-1))),
       count('mascotas'),
       count('mascotas', (q) => q.gte('created_at', inicioMes)),
-      count('vacunas', (q) => q.gte('proxima_dosis', h).lte('proxima_dosis', masDias(30))),
-      count('vacunas', (q) => q.gte('proxima_dosis', h).lte('proxima_dosis', masDias(3))),
-      count('vacunas', (q) => q.gte('proxima_dosis', masDias(4)).lte('proxima_dosis', masDias(7))),
+      contarVacunasVivas(h, masDias(30)),
+      contarVacunasVivas(h, masDias(3)),
+      contarVacunasVivas(masDias(4), masDias(7)),
       contarCumplesHoy(),
     ]);
 
