@@ -192,9 +192,30 @@ async function contarCumplesHoy() {
 // que el Dashboard, el badge y la lista cuenten lo mismo. Una vacuna con
 // `mascota_id` nulo se SIGUE contando (`mascotas` es null), como en esas
 // dos rutas.
+// TECHO DE 1000 FILAS, A PROPÓSITO Y DOCUMENTADO. Este contador trae filas en
+// vez de usar `count(..., { head: true })` porque `count` NO puede filtrar por
+// una tabla embebida, y el filtro de `fallecido` vive en `mascotas`. El costo
+// es que PostgREST corta en 1000 filas por defecto: a partir de la 1001 el
+// número queda silenciosamente corto. Son más de ~33 vacunas con
+// `proxima_dosis` por día en la ventana de 30 días, que no pasa con el tamaño
+// de estas clínicas, y es el MISMO techo que ya tenían `/recordatorios/
+// vacunas` y `/recordatorios/pendientes` antes de que el Dashboard se les
+// alineara, así que no es una regresión. El `console.warn` está para que, si
+// alguna vez pasa, se vea en vez de adivinarse: un número corto en la banda
+// roja del Dashboard no se nota mirando.
+//
+// La alternativa sin techo es contar el total exacto y restarle las fallecidas
+// exactas con `mascotas!inner(fallecido)` + `.eq('mascotas.fallecido', true)`
+// —el `!inner` ahí solo cuenta las que SÍ tienen mascota fallecida, así que las
+// de `mascota_id` nulo no entran en la resta y se siguen contando—. Son dos
+// consultas `head` por contador en vez de una, y no se probó contra el
+// servidor. Queda anotada para el día que el techo moleste.
 async function contarVacunasVivas(desde, hasta) {
   const rows = unwrap(await supabase.from('vacunas').select('id, mascotas(fallecido)')
     .gte('proxima_dosis', desde).lte('proxima_dosis', hasta));
+  if (rows.length >= 1000) {
+    console.warn(`[vacunas] el conteo de ${desde}..${hasta} tocó el techo de 1000 filas de PostgREST: el número del Dashboard puede estar corto.`);
+  }
   return rows.filter((v) => !v.mascotas?.fallecido).length;
 }
 
