@@ -10,10 +10,14 @@ import { IconSyringe, IconGift } from './icons';
  * Vite eso no falla en el build, falla en tiempo de ejecución y con un
  * mensaje que no señala la causa.
  *
- * El contador va solo en Cumpleaños y solo con los de HOY. En Vacunas no
- * se pone número porque el de vacunas ya está arriba, en el subtítulo del
- * Topbar y en los grupos; repetirlo en la solapa sería un tercer lugar
- * donde el mismo dato puede quedar desactualizado.
+ * El contador va solo en Cumpleaños y cuenta los de HOY sin saludar (el
+ * mismo criterio que el badge del menú y el Dashboard: `cumplesPorSaludar`).
+ * Las DOS solapas se lo pasan, cada una con el dato que ya tiene: si solo
+ * se lo pasara la de Cumpleaños, el badge del menú diría 2 y al llegar a
+ * Vacunas la solapa no tendría número que lo explique. En Vacunas no se
+ * pone número porque el de vacunas ya está arriba, en el subtítulo del
+ * Topbar y en los grupos; repetirlo sería un tercer lugar donde el mismo
+ * dato puede quedar desactualizado.
  */
 export default function Solapas({ tab, onTab, cumples = 0 }) {
   const items = [

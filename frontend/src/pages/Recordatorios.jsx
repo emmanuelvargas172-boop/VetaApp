@@ -375,6 +375,19 @@ function SolapaVacunas({ tab, onTab }) {
   const [cola, setCola] = useState(null);
   const [indice, setIndice] = useState(0);
   const [enviados, setEnviados] = useState(0);
+  // El numerito de la solapa Cumpleaños, visto desde acá. Sale de la misma
+  // ruta que alimenta el badge del menú (`/recordatorios/pendientes`) para
+  // que los dos números sean el mismo por construcción. Si falla se queda
+  // en 0: es un adorno de la solapa, no puede tumbar la lista de vacunas.
+  const [cumples, setCumples] = useState(0);
+
+  useEffect(() => {
+    let vivo = true;
+    api.get('/recordatorios/pendientes')
+      .then((res) => { if (vivo) setCumples(res.data?.cumples || 0); })
+      .catch(() => {});
+    return () => { vivo = false; };
+  }, []);
 
   const cargar = async () => {
     setCargando(true);
@@ -474,7 +487,7 @@ function SolapaVacunas({ tab, onTab }) {
         }
       />
       <Page>
-        <Solapas tab={tab} onTab={onTab}/>
+        <Solapas tab={tab} onTab={onTab} cumples={cumples}/>
         {/* Stats + filtros. En celular se apilan: el anillo de 72px más el
             título no caben en la mitad de una pantalla de 390px. */}
         <div style={{ display: 'grid', gridTemplateColumns: esMovil ? '1fr' : '1.5fr 1fr', gap: 14, marginBottom: 14 }}>

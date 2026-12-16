@@ -119,6 +119,25 @@ export function diasDesdeCumple(fecha_nacimiento, hoyISO) {
 }
 
 /**
+ * EL CRITERIO ÚNICO de los contadores: cumpleaños de HOY que todavía no se
+ * saludaron.
+ *
+ * Lo comparten el badge del menú, la tarjeta del Dashboard y el numerito
+ * de la solapa Cumpleaños. Que sea UNA función es lo que impide que dos de
+ * los tres discrepen: es el mismo motivo por el que `contarCumplesHoy` es
+ * un solo helper en `api/axios.js`. Un contador que baja al saludar es uno
+ * en el que la veterinaria confía; uno que no baja se aprende a ignorar.
+ *
+ * Recibe items YA cruzados con `avisos` (`saludado_at` relleno): sobre una
+ * lista sin cruzar `saludado_at` es siempre null y esto contaría de más.
+ * La LISTA no usa esto: sigue mostrando a los saludados con su etiqueta.
+ * La cola (`dias_desde > 0`) tampoco cuenta, por lo que dice `DIAS_COLA`.
+ */
+export function cumplesPorSaludar(items) {
+  return (items || []).filter((i) => i.dias_desde === 0 && !i.saludado_at);
+}
+
+/**
  * Cuántos años cumple, o `null` si no hay cumpleaños en la ventana.
  *
  * Se resta contra el año DEL CUMPLEAÑOS y no contra el de hoy, por lo

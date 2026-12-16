@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import api from '../api/axios';
 import { linkWhatsApp, normalizarTelefonoCO } from '../utils/whatsapp';
 import { msgCumple } from '../recall/textos.js';
+import { cumplesPorSaludar } from '../recall/cumples.js';
 import { Card, Button, Badge, Topbar, Page } from './ui';
 import { IconWhatsApp, IconGift, IconCheckCircle, SpeciesAvatar } from './icons';
 import Solapas from './SolapasRecordatorios.jsx';
@@ -114,6 +115,11 @@ export default function SolapaCumples({ tab, onTab }) {
 
   const deHoy = items.filter((i) => i.dias_desde === 0);
   const cola  = items.filter((i) => i.dias_desde > 0);
+  // El numerito de la solapa NO es `deHoy.length`: usa el mismo criterio
+  // que el badge del menú y el Dashboard (los de hoy sin saludar). La lista
+  // sigue mostrando a los saludados; solo el contador los descuenta. Como
+  // `saludar` marca la fila de forma optimista, baja en el mismo clic.
+  const porSaludar = cumplesPorSaludar(items).length;
 
   // `window.open` va ANTES de cualquier await, igual que en
   // Recordatorios.jsx: si se espera al insert, el navegador deja de
@@ -177,7 +183,7 @@ export default function SolapaCumples({ tab, onTab }) {
         }
       />
       <Page>
-        <Solapas tab={tab} onTab={onTab} cumples={deHoy.length}/>
+        <Solapas tab={tab} onTab={onTab} cumples={porSaludar}/>
 
         {cargando ? (
           <Card style={{ padding: '60px 0', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>

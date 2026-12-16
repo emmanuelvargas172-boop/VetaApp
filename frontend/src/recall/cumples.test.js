@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  DIAS_COLA, fechaDelCumple, periodoDe, diasDesdeCumple,
+  DIAS_COLA, cumplesPorSaludar, fechaDelCumple, periodoDe, diasDesdeCumple,
   edadQueCumple, sufijosVentana, traducirErrorAviso,
 } from './cumples.js';
 
@@ -187,5 +187,29 @@ describe('traducirErrorAviso', () => {
     expect(traducirErrorAviso('column "foo" does not exist')).toBeNull();
     expect(traducirErrorAviso('')).toBeNull();
     expect(traducirErrorAviso(null)).toBeNull();
+  });
+});
+
+describe('cumplesPorSaludar', () => {
+  const item = (dias_desde, saludado_at = null) => ({ dias_desde, saludado_at });
+
+  it('cuenta los de hoy sin saludar', () => {
+    expect(cumplesPorSaludar([item(0), item(0)])).toHaveLength(2);
+  });
+
+  it('descuenta a los de hoy que ya se saludaron', () => {
+    expect(cumplesPorSaludar([item(0, '2026-10-28T15:00:00Z'), item(0)])).toHaveLength(1);
+  });
+
+  it('llega a cero cuando se saludó a todos', () => {
+    expect(cumplesPorSaludar([item(0, 'x'), item(0, 'y')])).toEqual([]);
+  });
+
+  it('no cuenta la cola aunque no esté saludada', () => {
+    expect(cumplesPorSaludar([item(1), item(3)])).toEqual([]);
+  });
+
+  it('tolera una lista ausente', () => {
+    expect(cumplesPorSaludar(undefined)).toEqual([]);
   });
 });

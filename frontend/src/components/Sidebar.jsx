@@ -42,10 +42,11 @@ export default function Sidebar() {
   // Vacunas urgentes de verdad (hoy y los próximos 7 días), el mismo criterio
   // que usa la página de Recordatorios. Antes el badge decía 4 siempre.
   const [urgentes, setUrgentes] = useState(0);
-  // Los cumpleaños de HOY, no la cola de 3 días. Un badge que sigue
-  // encendido tres días después es un badge que se aprende a ignorar: es
-  // el mismo razonamiento por el que `urgentes` descuenta las vacunas ya
-  // avisadas.
+  // Los cumpleaños de HOY que todavía no se saludaron, no la cola de 3
+  // días. Un badge que no baja se aprende a ignorar: es el mismo
+  // razonamiento por el que `urgentes` descuenta las vacunas ya avisadas.
+  // El criterio lo aplica el servidor (`cumplesPorSaludar`) y es el mismo
+  // de la tarjeta del Dashboard y del numerito de la solapa.
   const [cumples, setCumples] = useState(0);
 
   useEffect(() => {
